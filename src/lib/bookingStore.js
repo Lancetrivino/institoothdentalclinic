@@ -46,22 +46,26 @@ export async function getBlockedDates() {
 }
 
 export async function createBooking(input) {
-  // No .select() after insert: the public isn't allowed to read bookings back.
-  const { error } = await supabase.from('bookings').insert({
+  // Only columns that exist in the bookings table. Never spread input: extra keys
+  // (e.g. capacity, which stays front-end only) make PostgREST reject the insert (PGRST204).
+  // The unique index on (date, time) is what prevents double booking.
+  const row = {
     status: 'pending',
     consent: true,
-    patient_name: input.patientName?.trim() || '',
-    relationship: input.relationship || '',
-    name: input.name.trim(),
-    phone: input.phone.trim(),
-    email: input.email.trim(),
-    service: input.service,
+    name: String(input.name ?? '').trim(),
+    phone: String(input.phone ?? '').replace(/[\s-]/g, ''),
+    email: String(input.email ?? '').trim(),
+    service: String(input.service ?? '').trim(),
     date: input.date,
     time: input.time,
-    notes: input.notes?.trim() || '',
-  })
+    notes: String(input.notes ?? '').trim(),
+  }
+  // No .select() after insert: the public isn't allowed to read bookings back.
+  const { error } = await supabase.from('bookings').insert(row)
   if (!error) return
+  console.error('createBooking failed', { code: error.code, message: error.message, details: error.details, hint: error.hint })
   if (error.code === '23505') throw new Error('That time was just booked. Please pick another time.')
+  if (error.code === '23514') throw new Error('Some details look invalid. Please check your mobile number and email.')
   if (error.code === '42501') throw new Error("That day isn't available. Please pick another date.")
   throw new Error(GENERIC)
 }
