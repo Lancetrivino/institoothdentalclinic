@@ -1,0 +1,128 @@
+// Booking data layer, backed by Supabase (clinic's project, Singapore).
+//
+// Pages only call these functions, so the database details stay in this file.
+// Security lives in the database (Row Level Security, see supabase/001_booking_schema.sql):
+// the public can only INSERT bookings and read blocked dates; only staff can read or change bookings.
+// Every error thrown here is a readable message, never a raw Supabase error.
+
+import { supabase } from './supabase'
+
+const GENERIC = 'Something went wrong. Please try again or call us.'
+
+// Database row → the shape the pages use.
+const toBooking = (r) => ({
+  id: r.id,
+  createdAt: r.created_at,
+  status: r.status,
+  // name/phone/email are always the contact person. patientName and relationship are
+  // set only when someone books for another person (empty means the contact is the patient).
+  patientName: r.patient_name || '',
+  relationship: r.relationship || '',
+  name: r.name,
+  phone: r.phone,
+  email: r.email,
+  service: r.service,
+  date: r.date,
+  time: r.time,
+  notes: r.notes || '',
+  consent: r.consent,
+})
+
+// ---------- Public (patient) functions ----------
+
+// Returns only how many bookings each time has on a date, never patient details.
+export async function getTakenTimes(date) {
+  const { data, error } = await supabase.rpc('get_taken_times', { p_date: date })
+  if (error) throw new Error("Couldn't load the available times. Please refresh the page.")
+  const counts = {}
+  for (const row of data ?? []) counts[row.time] = Number(row.taken) || 0
+  return counts
+}
+
+export async function getBlockedDates() {
+  const { data, error } = await supabase.from('blocked_dates').select('date, reason').order('date')
+  if (error) throw new Error("Couldn't load the closed days. Please refresh the page.")
+  return data.map((d) => ({ date: d.date, reason: d.reason || '' }))
+}
+
+export async function createBooking(input) {
+  // No .select() after insert: the public isn't allowed to read bookings back.
+  const { error } = await supabase.from('bookings').insert({
+    status: 'pending',
+    consent: true,
+    patient_name: input.patientName?.trim() || '',
+    relationship: input.relationship || '',
+    name: input.name.trim(),
+    phone: input.phone.trim(),
+    email: input.email.trim(),
+    service: input.service,
+    date: input.date,
+    time: input.time,
+    notes: input.notes?.trim() || '',
+  })
+  if (!error) return
+  if (error.code === '23505') throw new Error('That time was just booked. Please pick another time.')
+  if (error.code === '42501') throw new Error("That day isn't available. Please pick another date.")
+  throw new Error(GENERIC)
+}
+
+// ---------- Staff (admin) functions ----------
+// Staff sign in with their own Supabase Auth email + password and must be listed in the staff table.
+
+async function isStaff(userId) {
+  const { data, error } = await supabase.from('staff').select('user_id').eq('user_id', userId).maybeSingle()
+  return !error && Boolean(data)
+}
+
+export async function adminSignIn(email, password) {
+  const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
+  if (error) {
+    if (error.status === 400) throw new Error('Wrong email or password.')
+    throw new Error("Couldn't sign in. Check your connection and try again.")
+  }
+  if (!(await isStaff(data.user.id))) {
+    await supabase.auth.signOut()
+    throw new Error("This account doesn't have staff access.")
+  }
+}
+
+export async function adminIsSignedIn() {
+  const { data } = await supabase.auth.getSession()
+  const user = data.session?.user
+  return Boolean(user) && (await isStaff(user.id))
+}
+
+export async function adminSignOut() {
+  await supabase.auth.signOut()
+}
+
+export async function listBookings() {
+  const { data, error } = await supabase.from('bookings').select('*').order('date').order('time')
+  if (error) throw new Error("Couldn't load bookings. Try refreshing, or sign in again.")
+  return data.map(toBooking)
+}
+
+export async function updateBookingStatus(id, status) {
+  const { error } = await supabase.from('bookings').update({ status }).eq('id', id)
+  if (error) throw new Error(
+    error.code === '23505'
+      ? 'Another booking already has that time, so this one can’t be reopened.'
+      : "Couldn't update the booking. Please try again."
+  )
+}
+
+export async function deleteBooking(id) {
+  const { error } = await supabase.from('bookings').delete().eq('id', id)
+  if (error) throw new Error("Couldn't delete the booking. Please try again.")
+}
+
+export async function addBlockedDate(date, reason = '') {
+  // upsert so blocking a day that's already blocked just updates the reason.
+  const { error } = await supabase.from('blocked_dates').upsert({ date, reason })
+  if (error) throw new Error("Couldn't block that day. Please try again.")
+}
+
+export async function removeBlockedDate(date) {
+  const { error } = await supabase.from('blocked_dates').delete().eq('date', date)
+  if (error) throw new Error("Couldn't unblock that day. Please try again.")
+}
