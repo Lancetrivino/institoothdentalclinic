@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Logo from '../components/Logo'
 import {
   addBlockedDate,
@@ -11,7 +11,11 @@ import {
   removeBlockedDate,
   updateBookingStatus,
 } from '../lib/bookingStore'
+import { notifyPatient } from '../lib/notify'
 import { formatDate, formatTime, toDateKey } from '../lib/slots'
+
+// Statuses that email the patient. pending, done and no-show don't.
+const EMAIL_ON = ['confirmed', 'cancelled']
 
 const STATUSES = ['pending', 'confirmed', 'done', 'no-show', 'cancelled']
 const badge = {
@@ -125,7 +129,28 @@ function Dashboard({ onSignOut }) {
     upcoming: bookings.filter((b) => b.date >= today && b.status !== 'cancelled').length,
   }
 
-  const setStatus = (id, status) => act(() => updateBookingStatus(id, status))
+  // Per-row note after an email attempt, and which (booking, status) emails already went out
+  // so picking the same status again never sends a second email.
+  const [emailNotes, setEmailNotes] = useState({})
+  const emailed = useRef(new Set())
+
+  const setStatus = async (b, status) => {
+    setActionError('')
+    try {
+      await updateBookingStatus(b.id, status) // save first; email only after it succeeded
+    } catch (err) {
+      setActionError(err.message)
+      refresh()
+      return
+    }
+    refresh()
+    const key = `${b.id}:${status}`
+    if (!EMAIL_ON.includes(status) || emailed.current.has(key)) return
+    emailed.current.add(key)
+    const ok = await notifyPatient(b, status)
+    if (!ok) emailed.current.delete(key) // allow a retry by picking the status again
+    setEmailNotes((n) => ({ ...n, [b.id]: ok }))
+  }
   const remove = (b) => {
     if (window.confirm(`Delete ${b.patientName || b.name}'s booking? This can't be undone.`)) act(() => deleteBooking(b.id))
   }
@@ -230,11 +255,16 @@ function Dashboard({ onSignOut }) {
                         <select
                           id={`st-${b.id}`}
                           value={b.status}
-                          onChange={(e) => setStatus(b.id, e.target.value)}
+                          onChange={(e) => setStatus(b, e.target.value)}
                           className={`rounded-full px-3 py-1.5 text-[13px] font-semibold capitalize outline-none ${badge[b.status]}`}
                         >
                           {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
                         </select>
+                        {b.id in emailNotes && (
+                          <p role="status" className={`mt-1.5 text-[12px] font-medium ${emailNotes[b.id] ? 'text-brand' : 'text-red-700'}`}>
+                            {emailNotes[b.id] ? 'Email sent to patient' : 'Couldn’t send the email — please text the patient.'}
+                          </p>
+                        )}
                       </td>
                       <td className="px-5 py-4 text-right">
                         <button onClick={() => remove(b)} className="text-[13px] font-semibold text-red-700 hover:underline">Delete</button>

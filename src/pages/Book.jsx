@@ -8,6 +8,7 @@ import { ArrowRight, Calendar, Check, Lock } from '../components/Icons'
 import { bookableServices } from '../data/services'
 import { bookingConfig, clinic } from '../data/clinic'
 import { createBooking, getBlockedDates, getTakenTimes } from '../lib/bookingStore'
+import { notifyClinicNewBooking, notifyPatient } from '../lib/notify'
 import { bookableDates, formatDate, formatTime, slotsForDay } from '../lib/slots'
 
 const PH_MOBILE = /^(\+63|0)9\d{9}$/
@@ -84,7 +85,18 @@ export default function Book() {
         service: serviceNames.join(', '),
         capacity: bookingConfig.patientsPerSlot,
       })
-      // TODO(EmailJS): send "new booking" email to the clinic and confirmation to the patient here.
+      // Emails go out in the background; they never hold up or undo the booking.
+      const sent = {
+        name: form.name.trim(),
+        phone: form.phone.replace(/[\s-]/g, ''),
+        email: form.email.trim(),
+        service: serviceNames.join(', '),
+        date: form.date,
+        time: form.time,
+        notes: form.notes,
+        patientName: forOther ? form.patientName.trim() : '',
+      }
+      Promise.all([notifyClinicNewBooking(sent), notifyPatient(sent, 'received')])
       setDone({ ...form, serviceName: serviceNames.join(', '), serviceCount: serviceNames.length })
     } catch (err) {
       setSubmitError(err.message)
