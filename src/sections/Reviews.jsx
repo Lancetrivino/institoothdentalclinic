@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import SectionHeading from '../components/SectionHeading'
-import { reviews } from '../data/reviews'
+import { reviews, showSamplesOnLive } from '../data/reviews'
 
-// Sample reviews are placeholders: shown while developing, never in the live site.
-const visibleReviews = import.meta.env.PROD ? reviews.filter((r) => !r.sample) : reviews
+// Sample reviews are placeholders: always tagged "Sample"; hidden on the live site unless showSamplesOnLive.
+const visibleReviews = import.meta.env.PROD && !showSamplesOnLive ? reviews.filter((r) => !r.sample) : reviews
 
 // Stars fill in one by one, left to right, the first time the card scrolls into view.
 // Then a soft light passes over them once, and again whenever the card is hovered.
