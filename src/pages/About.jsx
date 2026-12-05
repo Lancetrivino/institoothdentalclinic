@@ -2,6 +2,7 @@ import PageHeader from '../components/PageHeader'
 import AboutSection from '../sections/AboutSection'
 import Dentists from '../sections/Dentists'
 import Testimonials from '../sections/Testimonials'
+import Reviews from '../sections/Reviews'
 import BookCta from '../sections/BookCta'
 
 export default function About() {
@@ -13,6 +14,7 @@ export default function About() {
       <AboutSection showLink={false} />
       <Dentists />
       <Testimonials />
+      <Reviews />
       <BookCta />
     </>
   )

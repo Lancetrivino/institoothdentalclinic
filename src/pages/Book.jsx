@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import PageHeader from '../components/PageHeader'
 import DatePicker from '../components/DatePicker'
 import ServicePicker from '../components/ServicePicker'
@@ -129,7 +129,7 @@ export default function Book() {
           <p className="mt-6 text-[14px] text-muted">
             Need to change it? Call <a href={clinic.phoneHref} className="font-semibold text-navy">{clinic.phone}</a>.
           </p>
-          <Link to="/" className="btn-secondary mt-8">Back to home</Link>
+          <RedirectHome />
         </div>
       </section>
     )
@@ -353,6 +353,60 @@ function Locked({ locked, message, children }) {
             {message}
           </p>
         </div>
+      )}
+    </div>
+  )
+}
+
+// After booking: a quiet countdown back to the home page. Patients can stop it
+// (needed for screen-reader users and anyone still reading the summary).
+const REDIRECT_SECONDS = 12
+
+function RedirectHome() {
+  const navigate = useNavigate()
+  const [left, setLeft] = useState(REDIRECT_SECONDS)
+  const [paused, setPaused] = useState(false)
+  const [started, setStarted] = useState(false)
+
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setStarted(true))
+    return () => cancelAnimationFrame(id)
+  }, [])
+
+  useEffect(() => {
+    if (paused) return
+    if (left <= 0) {
+      navigate('/')
+      return
+    }
+    const t = setTimeout(() => setLeft((s) => s - 1), 1000)
+    return () => clearTimeout(t)
+  }, [left, paused, navigate])
+
+  return (
+    <div className="mx-auto mt-10 max-w-sm">
+      <Link to="/" className="btn-primary w-full justify-center">Back to home</Link>
+      {paused ? (
+        <p className="mt-5 text-[13px] tracking-wide text-muted">Take your time. You can return whenever you like.</p>
+      ) : (
+        <>
+          <div className="mt-6 h-px w-full overflow-hidden bg-line" aria-hidden="true">
+            <div
+              className="h-px bg-brand ease-linear"
+              style={{
+                width: started ? '100%' : '0%',
+                transitionProperty: 'width',
+                transitionDuration: `${REDIRECT_SECONDS}s`,
+              }}
+            />
+          </div>
+          <p className="mt-4 text-[13px] tracking-wide text-muted" aria-live="off">
+            Returning you to the home page in {left}s ·{' '}
+            <button type="button" onClick={() => setPaused(true)} className="font-semibold text-brand underline-offset-4 hover:underline">
+              Stay here
+            </button>
+          </p>
+        </>
       )}
     </div>
   )

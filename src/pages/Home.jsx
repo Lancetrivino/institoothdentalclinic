@@ -3,6 +3,7 @@ import TrustBar from '../sections/TrustBar'
 import Services from '../sections/Services'
 import Results from '../sections/Results'
 import Testimonials from '../sections/Testimonials'
+import Reviews from '../sections/Reviews'
 import AboutSection from '../sections/AboutSection'
 import Dentists from '../sections/Dentists'
 import BookCta from '../sections/BookCta'
@@ -16,6 +17,7 @@ export default function Home() {
       <Services />
       <Results />
       <Testimonials />
+      <Reviews />
       <Dentists />
       <AboutSection />
       <BookCta />
